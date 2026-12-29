@@ -7,7 +7,12 @@ from ai.request_context import trace_id as request_trace_id, current_request
 
 from ai.providers import registry
 from ai.providers.telemetry import ProviderCallResult
-from ai.providers.completion import COMPLETION_ERRORS, PARTIAL_STREAM_ERROR
+from ai.providers.completion import (
+    COMPLETION_ERRORS,
+    EMPTY_OLLAMA_STOP_ERROR,
+    EMPTY_RESPONSE_ERROR,
+    PARTIAL_STREAM_ERROR,
+)
 from ai.providers.workloads import conversation_options
 from ai.privacy.detector import analyze_privacy
 from ai.privacy import policy
@@ -248,10 +253,13 @@ def _call_provider_with_health(
 
     if _is_cancelled(cancel_event) or error == "Request cancelled.":
         outcome = AttemptOutcome.CANCELLED
+    elif error in (EMPTY_RESPONSE_ERROR, EMPTY_OLLAMA_STOP_ERROR) or (
+        not error and not response
+    ):
+        outcome = AttemptOutcome.EMPTY_RESPONSE
+        error = error or EMPTY_RESPONSE_ERROR
     elif error:
         outcome = AttemptOutcome.FAILURE
-    elif not response:
-        outcome = AttemptOutcome.EMPTY_RESPONSE
     else:
         outcome = AttemptOutcome.SUCCESS
 

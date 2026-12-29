@@ -7,7 +7,11 @@ from requests.exceptions import Timeout
 from ai.providers.cancellable import CancellationScope, run_cancellable
 from utils.model_activity import ModelActivity
 from ai.providers.telemetry import ProviderMetricsCollector
-from ai.providers.completion import CompletionState
+from ai.providers.completion import (
+    CompletionState,
+    EMPTY_OLLAMA_STOP_ERROR,
+    EMPTY_RESPONSE_ERROR,
+)
 from ai.providers.generation import emit_visible_text
 
 _model_cache = None
@@ -200,6 +204,7 @@ def _generate_stream(
         close_response = scope.add(response.close)
         response.raise_for_status()
         response_parts = []
+        stopped = False
 
         try:
             for line in response.iter_lines(decode_unicode=True, chunk_size=1):
@@ -231,10 +236,14 @@ def _generate_stream(
                     emit_visible_text(options, content, cancel_event)
 
                 if response_json.get("done"):
+                    stopped = response_json.get("done_reason") == "stop"
                     break
 
             completion.validate()
-            return "".join(response_parts), None
+            answer = "".join(response_parts)
+            if not answer.strip():
+                return None, EMPTY_OLLAMA_STOP_ERROR if stopped else EMPTY_RESPONSE_ERROR
+            return answer, None
         finally:
             close_response()
 

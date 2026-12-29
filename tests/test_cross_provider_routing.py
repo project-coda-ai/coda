@@ -567,6 +567,50 @@ class CrossProviderRoutingTests(unittest.TestCase):
         )
         provider.generate.assert_called_once()
 
+    def test_empty_response_restores_history_for_legacy_provider(self):
+        original = list(llm_service.conversation_log)
+        for text in (None, "", " \n\t"):
+            with self.subTest(text=text):
+                provider = SimpleNamespace(generate=mock.Mock(return_value=(text, None)))
+                response, error = llm_service._generate_provider_response(
+                    "ollama", provider, "unanswered"
+                )
+                self.assertIsNone(response)
+                self.assertIn("empty", error)
+                self.assertEqual(llm_service.conversation_log, original)
+
+    def test_empty_response_falls_back_without_repeating_the_prompt(self):
+        metrics = UsageMetrics(output_tokens=4)
+        first = SimpleNamespace(generate_with_metadata=mock.Mock(
+            return_value=ProviderCallResult(" \n", None, "local-model", metrics)
+        ))
+        second = SimpleNamespace(generate=mock.Mock(return_value=("answer", None)))
+        with (
+            mock.patch.object(llm_service.registry, "get_provider_module", side_effect=[first, second]),
+            mock.patch.object(core.logger, "should_skip_provider", return_value=False),
+            mock.patch.object(core.logger, "log_attempt"),
+            mock.patch.object(core.logger, "log_failure"),
+            mock.patch.object(core.logger, "record_attempt") as record,
+            mock.patch.object(core, "_debug_print") as debug,
+        ):
+            result = core._try_providers(["ollama", "llamacpp"], "private prompt", 0.0)
+
+        self.assertEqual(result, ("answer", None))
+        self.assertEqual(
+            second.generate.call_args.args[0],
+            first.generate_with_metadata.call_args.args[0],
+        )
+        self.assertEqual(
+            [entry["role"] for entry in llm_service.conversation_log],
+            ["system", "user", "assistant"],
+        )
+        failed, succeeded = [call.args[0] for call in record.call_args_list]
+        self.assertEqual(failed.outcome, AttemptOutcome.EMPTY_RESPONSE)
+        self.assertEqual(failed.metrics, metrics)
+        self.assertTrue(succeeded.is_fallback)
+        self.assertIn("empty", str(debug.call_args_list))
+        self.assertNotIn("private prompt", str(debug.call_args_list))
+
     def test_conversation_failure_preserves_provider_metadata(self):
         """A failed call retains telemetry while rolling history back."""
         original_history = list(llm_service.conversation_log)
