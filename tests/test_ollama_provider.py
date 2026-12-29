@@ -51,6 +51,25 @@ class OllamaProviderTests(unittest.TestCase):
             stream=True,
         )
 
+    def test_empty_answer_reports_only_the_safe_stop_reason(self):
+        session = mock.MagicMock()
+        session.post.return_value = self._response([
+            {"message": {"thinking": "private reasoning", "content": "  "}},
+            {"done": True, "done_reason": "stop"},
+        ])
+        with (
+            mock.patch.object(ollama, "get_model", return_value=("test-model", None)),
+            mock.patch.object(ollama, "is_model_loaded", return_value=True),
+            mock.patch.object(ollama.requests, "Session", return_value=session),
+        ):
+            result = ollama.generate_with_metadata([{"role": "user", "content": "private prompt"}])
+
+        self.assertIsNone(result.response)
+        self.assertIn("empty", result.error)
+        self.assertIn("done_reason=stop", result.error)
+        self.assertNotIn("private", result.error)
+        self.assertEqual(result.model, "test-model")
+
     def test_generate_discards_partial_response_when_cancelled(self):
         cancel_event = Event()
 

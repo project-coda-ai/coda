@@ -7,6 +7,7 @@ from dataclasses import replace
 from threading import Event
 
 from ai.providers import registry
+from ai.providers.completion import EMPTY_RESPONSE_ERROR
 from ai.providers.generation import call_generation
 from ai.providers.telemetry import ProviderCallResult
 from ai.privacy.sanitizer import sanitize_text
@@ -392,11 +393,14 @@ def _generate_provider_response(
     if cancel_and_restore():
         return cancelled_result()
 
+    if not error and (not response or response.isspace()):
+        error = EMPTY_RESPONSE_ERROR
+
     if error:
         conversation_log[:] = original_history
 
         if isinstance(provider_result, ProviderCallResult):
-            return provider_result
+            return replace(provider_result, response=None, error=error)
 
         return None, error
 

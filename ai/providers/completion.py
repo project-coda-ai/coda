@@ -1,5 +1,7 @@
 """Completion checks are safety decisions, independent of optional telemetry."""
 
+EMPTY_RESPONSE_ERROR = "The AI provider returned an empty response."
+EMPTY_OLLAMA_STOP_ERROR = "Ollama returned an empty response (done_reason=stop)."
 OUTPUT_LIMIT_ERROR = "The AI response reached its output limit. Please narrow the request or increase its token budget."
 INCOMPLETE_STREAM_ERROR = "The AI response ended before completion. Please try again."
 UNSUPPORTED_COMPLETION_ERROR = "The AI response did not finish with a usable text answer."
